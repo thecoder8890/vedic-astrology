@@ -5,17 +5,53 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  validate:
+  lint-and-validate:
+    name: Lint & Skill Validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
+
+      - name: Install ruff
+        run: python3 -m pip install --upgrade ruff
+
+      - name: Run ruff lint
+        run: ruff check scripts tests
+
+      - name: Compile-check Python sources
+        run: python3 -m py_compile scripts/jyotish_calc.py scripts/validate_skill.py tests/test_jyotish_calc.py
+
+      - name: Validate SKILL.md, bibliography, and sample fixture
+        run: python3 scripts/validate_skill.py
+
+  test-matrix:
+    name: Tests (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python-version: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
 
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v
@@ -23,14 +59,67 @@ jobs:
       - name: Smoke test CLI with sample chart
         run: python3 scripts/jyotish_calc.py examples/sample_chart.json > /dev/null
 
-      - name: Validate SKILL.md frontmatter
+  coverage-and-stats:
+    name: Coverage & CI Stats Summary
+    runs-on: ubuntu-latest
+    needs: [lint-and-validate, test-matrix]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install coverage
+        run: python3 -m pip install --upgrade coverage
+
+      - name: Run tests with coverage
+        run: |
+          coverage run -m unittest discover -s tests -v
+          coverage report --format=markdown > coverage_table.md
+          coverage report -m
+
+      - name: Publish CI Stats to GitHub Step Summary
         run: |
           python3 - << 'EOF'
+          import json
+          import os
+          import subprocess
           from pathlib import Path
-          text = Path("SKILL.md").read_text(encoding="utf-8")
-          assert text.startswith("---\n"), "SKILL.md must start with YAML frontmatter"
-          fm = text.split("---\n", 2)[1]
-          assert "name: vedic-astrology" in fm, "Missing skill name in frontmatter"
-          assert "description:" in fm, "Missing description in frontmatter"
-          print("SKILL.md frontmatter OK")
+
+          summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          cov_table = Path("coverage_table.md").read_text(encoding="utf-8")
+
+          skill_lines = len(Path("SKILL.md").read_text(encoding="utf-8").splitlines())
+          methods_lines = len(Path("references/methods.md").read_text(encoding="utf-8").splitlines())
+          library_lines = len(Path("references/library.md").read_text(encoding="utf-8").splitlines())
+          calc_lines = len(Path("scripts/jyotish_calc.py").read_text(encoding="utf-8").splitlines())
+
+          test_out = subprocess.check_output(
+              ["python3", "-m", "unittest", "discover", "-s", "tests"],
+              stderr=subprocess.STDOUT,
+              text=True,
+          )
+          sample = json.loads(
+              subprocess.check_output(["python3", "scripts/jyotish_calc.py", "examples/sample_chart.json"], text=True)
+          )
+
+          summary = f"""## Vedic Astrology Skill — CI Stats Summary
+
+          | Metric | Value |
+          | :--- | :--- |
+          | **Python Matrix** | 3.9, 3.10, 3.11, 3.12, 3.13 (Ubuntu + macOS) |
+          | **Runtime Dependencies** | 0 (Python stdlib only) |
+          | **SKILL.md Lines** | {skill_lines} |
+          | **references/methods.md Lines** | {methods_lines} |
+          | **references/library.md Lines** | {library_lines} |
+          | **scripts/jyotish_calc.py Lines** | {calc_lines} |
+          | **Sample Chart Planets Validated** | {len(sample.get("planets", {}))} |
+          | **Vimshottari Mahadashas Verified** | {len(sample.get("vimshottari", {}).get("mahadashas", []))} |
+
+          ### Code Coverage
+          {cov_table}
+          """
+          summary_path.write_text("\n".join(line.lstrip() for line in summary.splitlines()) + "\n", encoding="utf-8")
           EOF

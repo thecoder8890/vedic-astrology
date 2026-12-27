@@ -1,0 +1,60 @@
+name: Link Check
+
+on:
+  schedule:
+    - cron: "0 6 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-bibliography-links:
+    name: Check External Bibliography URLs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify external URLs in references/library.md
+        run: |
+          python3 - << 'EOF'
+          import os
+          import re
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          text = Path("references/library.md").read_text(encoding="utf-8")
+          urls = sorted(set(re.findall(r"https?://[^\s)>]+", text)))
+          ok, warn = 0, []
+
+          for url in urls:
+              req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "vedic-astrology-skill-link-check/1.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      if resp.status < 400:
+                          ok += 1
+                      else:
+                          warn.append((url, f"HTTP {resp.status}"))
+              except Exception as exc:
+                  warn.append((url, str(exc)))
+
+          summary = [
+              "## Bibliography Link Check Summary",
+              f"- **Total unique URLs checked**: {len(urls)}",
+              f"- **Reachable**: {ok}",
+              f"- **Warnings / Rate-limited / Unreachable**: {len(warn)}",
+          ]
+          if warn:
+              summary.append("\n### URLs with Warnings")
+              for u, reason in warn:
+                  summary.append(f"- `{u}` — {reason}")
+
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(summary) + "\n", encoding="utf-8")
+          print("\n".join(summary))
+          EOF
