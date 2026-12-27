@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Smoke test CLI with sample chart
+        run: python3 scripts/jyotish_calc.py examples/sample_chart.json > /dev/null
+
+      - name: Validate SKILL.md frontmatter
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+          text = Path("SKILL.md").read_text(encoding="utf-8")
+          assert text.startswith("---\n"), "SKILL.md must start with YAML frontmatter"
+          fm = text.split("---\n", 2)[1]
+          assert "name: vedic-astrology" in fm, "Missing skill name in frontmatter"
+          assert "description:" in fm, "Missing description in frontmatter"
+          print("SKILL.md frontmatter OK")
+          EOF

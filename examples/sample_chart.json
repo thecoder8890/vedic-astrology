@@ -1,0 +1,18 @@
+{
+  "source": "Example fixture (synthetic sidereal longitudes for CLI testing)",
+  "ayanamsha": "Lahiri",
+  "node_convention": "Mean",
+  "birth_datetime_utc": "1995-05-15T04:30:00Z",
+  "ascendant": 68.5,
+  "planets": {
+    "Sun": { "longitude": 30.25, "retrograde": false },
+    "Moon": { "longitude": 216.666667, "retrograde": false },
+    "Mars": { "longitude": 124.8, "retrograde": false },
+    "Mercury": { "longitude": 47.4, "retrograde": false },
+    "Jupiter": { "longitude": 229.1, "retrograde": true },
+    "Venus": { "longitude": 4.9, "retrograde": false },
+    "Saturn": { "longitude": 328.2, "retrograde": false },
+    "Rahu": { "longitude": 191.5, "retrograde": true },
+    "Ketu": { "longitude": 11.5, "retrograde": true }
+  }
+}
